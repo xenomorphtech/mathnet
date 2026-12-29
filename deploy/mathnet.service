@@ -1,0 +1,40 @@
+[Unit]
+Description=mathnet, a shared network of formulas
+After=network.target
+
+[Service]
+User=mathnet
+Group=mathnet
+WorkingDirectory=/var/lib/mathnet
+Environment=MATHNET=/var/lib/mathnet/network.mnet
+# only reachable from this machine; others come in through an SSH tunnel
+ExecStart=/usr/local/bin/mathnet serve --listen 127.0.0.1:7117 --cache 8192 --cache-disk 20480
+ExecStop=/usr/local/bin/mathnet stop
+Restart=always
+RestartSec=2
+
+# at most 16 threads worth of CPU, and behind the other services
+CPUQuota=1600%
+CPUWeight=20
+IOWeight=20
+Nice=10
+MemoryMax=24G
+LimitNOFILE=16384
+
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mathnet
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

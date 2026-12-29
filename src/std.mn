@@ -1,0 +1,198 @@
+# The standard library. `mathnet init` copies it into a new network, where it is
+# then as fixed as any other definition. One function per line, `group.name`.
+
+# --- num: numbers ---
+def num.square(x) = x * x
+def num.cube(x) = x * x * x
+def num.sign(x) = num(x > 0) - num(x < 0)
+def num.step(x) = num(x >= 0)
+def num.clamp(x, lo, hi) = min(max(x, lo), hi)
+def num.lerp(a, b, t) = a + (b - a) * t
+def num.smoothstep(x) = num.clamp(x, 0, 1)^2 * (3 - 2 * num.clamp(x, 0, 1))
+def num.hypot(a, b) = sqrt(a * a + b * b)
+def num.cbrt(x) = num.sign(x) * abs(x)^(1 / 3)
+def num.log(x, base) = ln(x) / ln(base)
+def num.log2(x) = ln(x) / ln(2)
+def num.log10(x) = ln(x) / ln(10)
+def num.frac(x) = x - floor(x)
+def num.round_to(x, unit) = round(x / unit) * unit
+def num.safe_div(a, b, otherwise) = select(b == 0, otherwise, a / b)
+def num.radians(deg) = deg * pi / 180
+def num.degrees(rad) = rad * 180 / pi
+def num.is_whole(x) = floor(x) == x
+def num.is_even(n) = mod(n, 2) == 0
+def num.divides(d, n) = mod(n, d) == 0
+def num.gcd(a, b) = repeat(80, x = abs(a) -> select(y == 0, x, y), y = abs(b) -> select(y == 0, 0, mod(x, y)))
+def num.lcm(a, b) = abs(a * b) / num.gcd(a, b)
+def num.gamma(x) = select(x > 0 or num.is_even(floor(x)), 1, -1) * exp(lgamma(x))
+def num.beta(a, b) = exp(lgamma(a) + lgamma(b) - lgamma(a + b))
+def num.factorial(n) = round(exp(lgamma(n + 1)))
+def num.choose(n, k) = round(exp(lgamma(n + 1) - lgamma(k + 1) - lgamma(n - k + 1)))
+def num.logsumexp(v) = max(v) + ln(sum(exp(v - max(v))))
+def num.polyval(coefficients, x) = repeat(c in coefficients, s = 0 -> s * x + c)
+def num.relative_error(got, want) = abs(got - want) / abs(want)
+
+# --- logic: truth values, single or in vectors ---
+def logic.nand(a, b) = not (a and b)
+def logic.nor(a, b) = not (a or b)
+def logic.iff(a, b) = a == b
+def logic.count(v) = sum(num(v))
+def logic.majority(v) = logic.count(v) > size(v) / 2
+def logic.exactly(v, k) = logic.count(v) == k
+def logic.at_least(v, k) = logic.count(v) >= k
+def logic.parity(v) = mod(logic.count(v), 2) == 1
+
+# --- seq: vectors as sequences ---
+def seq.linspace(a, b, n) = a + (b - a) * range(n) / (n - 1)
+def seq.first(v) = v[0]
+def seq.last(v) = v[size(v) - 1]
+def seq.diff(v) = slice(v, 1, size(v) - 1) - slice(v, 0, size(v) - 2)
+def seq.lag_product(v, k) = sum(slice(v, k, size(v) - 1) * slice(v, 0, size(v) - 1 - k))
+def seq.autocorrelation(v, k) = seq.lag_product(v - mean(v), k) / seq.lag_product(v - mean(v), 0)
+def seq.ewma(v, weight) = repeat(x in v, s = v[0] -> weight * x + (1 - weight) * s)
+def seq.is_increasing(v) = all(seq.diff(v) > 0)
+def seq.max_drawdown(v) = repeat(x in v, d = 0 -> max(d, max(top, x) - x), top = v[0] -> max(top, x))
+
+# --- stats: describing data (sample statistics divide by n - 1) ---
+def stats.variance(v) = sum((v - mean(v))^2) / (size(v) - 1)
+def stats.sd(v) = sqrt(stats.variance(v))
+def stats.standard_error(v) = stats.sd(v) / sqrt(size(v))
+def stats.covariance(a, b) = sum((a - mean(a)) * (b - mean(b))) / (size(a) - 1)
+def stats.correlation(a, b) = stats.covariance(a, b) / (stats.sd(a) * stats.sd(b))
+def stats.quantile_at(sorted, at) = sorted[floor(at)] + (at - floor(at)) * (sorted[ceil(at)] - sorted[floor(at)])
+def stats.quantile(v, q) = stats.quantile_at(sort(v), (size(v) - 1) * q)
+def stats.median(v) = stats.quantile(v, 0.5)
+def stats.iqr(v) = stats.quantile(v, 0.75) - stats.quantile(v, 0.25)
+def stats.mad(v) = stats.median(abs(v - stats.median(v)))
+def stats.spread(v) = max(v) - min(v)
+def stats.rms(v) = sqrt(mean(v^2))
+def stats.geometric_mean(v) = exp(mean(ln(v)))
+def stats.harmonic_mean(v) = 1 / mean(1 / v)
+def stats.weighted_mean(v, w) = sum(v * w) / sum(w)
+def stats.moment(v, k) = mean((v - mean(v))^k)
+def stats.skewness(v) = stats.moment(v, 3) / stats.moment(v, 2)^1.5
+def stats.excess_kurtosis(v) = stats.moment(v, 4) / stats.moment(v, 2)^2 - 3
+def stats.zscores(v) = (v - mean(v)) / stats.sd(v)
+def stats.t_statistic(v, mean0) = (mean(v) - mean0) / stats.standard_error(v)
+def stats.welch_t(a, b) = (mean(a) - mean(b)) / sqrt(stats.variance(a) / size(a) + stats.variance(b) / size(b))
+def stats.slope(x, y) = stats.covariance(x, y) / stats.variance(x)
+def stats.intercept(x, y) = mean(y) - stats.slope(x, y) * mean(x)
+def stats.column_means(X) = transpose(X) @ ones(rows(X)) / rows(X)
+def stats.centered(X) = X - ones(rows(X)) @ transpose(stats.column_means(X))
+def stats.covariance_matrix(X) = transpose(stats.centered(X)) @ stats.centered(X) / (rows(X) - 1)
+
+# --- linalg: vectors and matrices ---
+def linalg.unit(n, i) = num(range(n) == i)
+def linalg.trace(A) = sum(A * identity(rows(A)))
+def linalg.diagonal(A) = (A * identity(rows(A))) @ ones(rows(A))
+def linalg.diagonal_matrix(v) = (v @ transpose(ones(size(v)))) * identity(size(v))
+def linalg.outer(a, b) = a @ transpose(b)
+def linalg.cross(a, b) = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+def linalg.normalize(v) = v / norm(v)
+def linalg.cosine(a, b) = dot(a, b) / (norm(a) * norm(b))
+def linalg.project(a, onto) = onto * dot(a, onto) / dot(onto, onto)
+def linalg.beside(A, B) = transpose(stack(transpose(A), transpose(B)))
+def linalg.quadratic_form(x, A) = dot(x, A @ x)
+def linalg.power(A, n) = repeat(n, P = identity(rows(A)) -> P @ A)
+def linalg.square_times(A, n) = repeat(n, P = A -> P @ P)
+def linalg.expm(A) = linalg.square_times(repeat(i in 1..16, S = identity(rows(A)) -> S + T, T = A / 256 -> T @ A / 256 / (i + 1)), 8)
+def linalg.is_symmetric(A) = all(abs(A - transpose(A)) <= 1e-9 * max(abs(A)))
+def linalg.singular_values(A) = sqrt(max(eigvals(transpose(A) @ A), 0))
+def linalg.spectral_norm(A) = max(linalg.singular_values(A))
+def linalg.condition(A) = max(linalg.singular_values(A)) / min(linalg.singular_values(A))
+def linalg.least_squares(X, y) = solve(transpose(X) @ X, transpose(X) @ y)
+def linalg.ridge(X, y, penalty) = solve(transpose(X) @ X + penalty * identity(cols(X)), transpose(X) @ y)
+def linalg.pseudo_inverse(X) = solve(transpose(X) @ X, transpose(X))
+def linalg.principal_axes(X) = eigvecs(stats.covariance_matrix(X))
+def linalg.explained_variance(X) = eigvals(stats.covariance_matrix(X)) / sum(eigvals(stats.covariance_matrix(X)))
+
+# --- calc: calculus on functions, given by name or as `t -> ...` ---
+def calc.h(x) = 1e-5 * max(abs(x), 1)
+def calc.derivative(f, x) = (f(x + calc.h(x)) - f(x - calc.h(x))) / (2 * calc.h(x))
+def calc.second_derivative(f, x) = (f(x + 1e-4) - 2 * f(x) + f(x - 1e-4)) / 1e-8
+def calc.partial(f, x, i) = (f(x + 1e-5 * linalg.unit(size(x), i)) - f(x - 1e-5 * linalg.unit(size(x), i))) / 2e-5
+def calc.gradient(f, x) = repeat(i in 0..size(x) - 1, g = 0 * x -> g + calc.partial(f, x, i) * linalg.unit(size(x), i))
+def calc.simpson(f, a, h) = (f(a) + 4 * f(a + h / 2) + f(a + h)) * h / 6
+def calc.integrate(f, a, b, n) = repeat(i in 0..n - 1, s = 0 -> s + calc.simpson(f, a + i * (b - a) / n, (b - a) / n))
+def calc.euler(f, y0, t0, t1, n) = repeat(i in 0..n - 1, y = y0 -> y + (t1 - t0) / n * f(t0 + i * (t1 - t0) / n, y))
+def calc.k2(f, t, y, h) = f(t + h / 2, y + h / 2 * f(t, y))
+def calc.k3(f, t, y, h) = f(t + h / 2, y + h / 2 * calc.k2(f, t, y, h))
+def calc.k4(f, t, y, h) = f(t + h, y + h * calc.k3(f, t, y, h))
+def calc.rk4_step(f, t, y, h) = y + h / 6 * (f(t, y) + 2 * calc.k2(f, t, y, h) + 2 * calc.k3(f, t, y, h) + calc.k4(f, t, y, h))
+def calc.rk4(f, y0, t0, t1, n) = repeat(i in 0..n - 1, y = y0 -> calc.rk4_step(f, t0 + i * (t1 - t0) / n, y, (t1 - t0) / n))
+def calc.sum(f, from, to) = repeat(i in from..to, s = 0 -> s + f(i))
+
+# --- opt: solving and minimizing, always for a fixed number of steps ---
+def opt.fixed_point(f, x0, n) = repeat(n, x = x0 -> f(x))
+def opt.newton(f, x0, n) = repeat(n, x = x0 -> x - f(x) / calc.derivative(f, x))
+def opt.bisect(f, lo, hi, n) = repeat(n, a = lo -> select(f(a) * f((a + b) / 2) <= 0, a, (a + b) / 2), b = hi -> select(f(a) * f((a + b) / 2) <= 0, (a + b) / 2, b))
+def opt.minimize(f, lo, hi, n) = repeat(n, a = lo -> select(f(a + (b - a) / 3) <= f(b - (b - a) / 3), a, a + (b - a) / 3), b = hi -> select(f(a + (b - a) / 3) <= f(b - (b - a) / 3), b - (b - a) / 3, b))
+def opt.descend(f, x0, rate, n) = repeat(n, x = x0 -> x - rate * calc.gradient(f, x))
+def opt.momentum(f, x0, rate, keep, n) = repeat(n, x = x0 -> x + keep * m - rate * calc.gradient(f, x), m = 0 * x0 -> keep * m - rate * calc.gradient(f, x))
+
+# --- prob: distributions. A quantile function turns `u ~ uniform(0, 1)` into that distribution ---
+def prob.normal_pdf(x, mu, sd) = exp(-((x - mu) / sd)^2 / 2) / (sd * sqrt(tau))
+def prob.normal_cdf(x, mu, sd) = erfc((mu - x) / (sd * sqrt(2))) / 2
+def prob.normal_quantile(u, mu, sd) = mu + sd * probit(u)
+def prob.lognormal_pdf(x, mu, sd) = prob.normal_pdf(ln(x), mu, sd) / x
+def prob.lognormal_cdf(x, mu, sd) = prob.normal_cdf(ln(x), mu, sd)
+def prob.lognormal_quantile(u, mu, sd) = exp(prob.normal_quantile(u, mu, sd))
+def prob.exponential_pdf(x, rate) = select(x < 0, 0, rate * exp(-rate * x))
+def prob.exponential_cdf(x, rate) = select(x < 0, 0, 1 - exp(-rate * x))
+def prob.exponential_quantile(u, rate) = -ln(1 - u) / rate
+def prob.weibull_cdf(x, shape, scale) = select(x < 0, 0, 1 - exp(-(x / scale)^shape))
+def prob.weibull_quantile(u, shape, scale) = scale * (-ln(1 - u))^(1 / shape)
+def prob.pareto_quantile(u, shape, least) = least / (1 - u)^(1 / shape)
+def prob.logistic_quantile(u, mu, scale) = mu + scale * ln(u / (1 - u))
+def prob.cauchy_quantile(u, mu, scale) = mu + scale * tan(pi * (u - 0.5))
+def prob.triangular_quantile(u, lo, peak, hi) = select(u < (peak - lo) / (hi - lo), lo + sqrt(u * (hi - lo) * (peak - lo)), hi - sqrt((1 - u) * (hi - lo) * (hi - peak)))
+def prob.gamma_pdf(x, shape, rate) = exp(shape * ln(rate) + (shape - 1) * ln(x) - rate * x - lgamma(shape))
+def prob.gamma_cdf(x, shape, rate) = gammainc(shape, max(rate * x, 0))
+def prob.chi2_cdf(x, df) = gammainc(df / 2, max(x, 0) / 2)
+def prob.beta_pdf(x, a, b) = x^(a - 1) * (1 - x)^(b - 1) / num.beta(a, b)
+def prob.beta_cdf(x, a, b) = betainc(num.clamp(x, 0, 1), a, b)
+def prob.t_tail(t, df) = betainc(df / (df + t^2), df / 2, 0.5) / 2
+def prob.t_cdf(t, df) = select(t > 0, 1 - prob.t_tail(t, df), prob.t_tail(t, df))
+def prob.f_cdf(x, df1, df2) = betainc(df1 * max(x, 0) / (df1 * max(x, 0) + df2), df1 / 2, df2 / 2)
+def prob.binomial_pmf(k, n, p) = exp(lgamma(n + 1) - lgamma(k + 1) - lgamma(n - k + 1)) * p^k * (1 - p)^(n - k)
+def prob.binomial_cdf(k, n, p) = select(k >= n, 1, betainc(1 - p, max(n - floor(k), 1), floor(k) + 1))
+def prob.poisson_pmf(k, rate) = exp(k * ln(rate) - rate - lgamma(k + 1))
+def prob.poisson_cdf(k, rate) = 1 - gammainc(floor(k) + 1, rate)
+def prob.entropy(p) = -sum(select(p == 0, 0, p * ln(p)))
+def prob.kl_divergence(p, q) = sum(select(p == 0, 0, p * ln(p / q)))
+def prob.bayes(prior, if_true, if_false) = prior * if_true / (prior * if_true + (1 - prior) * if_false)
+
+# --- ml: losses and activations ---
+def ml.mse(got, want) = mean((got - want)^2)
+def ml.rmse(got, want) = sqrt(ml.mse(got, want))
+def ml.mae(got, want) = mean(abs(got - want))
+def ml.huber(got, want, delta) = mean(select(abs(got - want) <= delta, (got - want)^2 / 2, delta * (abs(got - want) - delta / 2)))
+def ml.r_squared(got, want) = 1 - sum((want - got)^2) / sum((want - mean(want))^2)
+def ml.log_loss(p, label) = -mean(select(label, ln(p), ln(1 - p)))
+def ml.softmax(v) = exp(v - max(v)) / sum(exp(v - max(v)))
+def ml.cross_entropy(logits, class) = num.logsumexp(logits) - logits[class]
+def ml.accuracy(got, want) = mean(num(got == want))
+def ml.softplus(x) = max(x, 0) + ln(1 + exp(-abs(x)))
+def ml.leaky_relu(x, slope) = select(x > 0, x, slope * x)
+def ml.gelu(x) = x * erfc(-x / sqrt(2)) / 2
+def ml.silu(x) = x * sigmoid(x)
+def ml.dense(W, b, x) = W @ x + b
+
+# --- geom: geometry ---
+def geom.distance(a, b) = norm(a - b)
+def geom.angle(a, b) = acos(num.clamp(linalg.cosine(a, b), -1, 1))
+def geom.rotation(angle) = [[cos(angle), -sin(angle)], [sin(angle), cos(angle)]]
+def geom.circle_area(r) = pi * r^2
+def geom.sphere_volume(r) = 4 / 3 * pi * r^3
+def geom.triangle_area(a, b, c) = sqrt((a + b + c) * (b + c - a) * (a + c - b) * (a + b - c)) / 4
+def geom.haversine(lat1, lon1, lat2, lon2, radius) = 2 * radius * asin(sqrt(sin((lat2 - lat1) / 2)^2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2)^2))
+
+# --- finance ---
+def finance.compound(amount, rate, periods) = amount * (1 + rate)^periods
+def finance.present_value(amount, rate, periods) = amount / (1 + rate)^periods
+def finance.loan_payment(amount, rate, periods) = amount * rate / (1 - (1 + rate)^(-periods))
+def finance.npv(rate, flows) = sum(flows / (1 + rate)^range(size(flows)))
+def finance.sharpe(returns, risk_free) = (mean(returns) - risk_free) / stats.sd(returns)
+def finance.d1(spot, strike, rate, vol, years) = (ln(spot / strike) + (rate + vol^2 / 2) * years) / (vol * sqrt(years))
+def finance.black_scholes_call(spot, strike, rate, vol, years) = spot * prob.normal_cdf(finance.d1(spot, strike, rate, vol, years), 0, 1) - strike * exp(-rate * years) * prob.normal_cdf(finance.d1(spot, strike, rate, vol, years) - vol * sqrt(years), 0, 1)
+def finance.black_scholes_put(spot, strike, rate, vol, years) = finance.black_scholes_call(spot, strike, rate, vol, years) - spot + strike * exp(-rate * years)

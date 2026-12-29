@@ -1,0 +1,20 @@
+# Newton's method for a square root; `steps` is a formula, so probes can change it
+input a ~ uniform(0.1, 100)
+let steps = 10
+contract steps: steps >= 1
+def newton_sqrt(a, n) = repeat(n, r = a -> (r + a / r) / 2)
+let r = newton_sqrt(a, steps)
+contract r: always approx(r, sqrt(a), 1e-6) over 100k
+
+# Gradient descent on least squares
+input X[16,2] ~ normal(0, 1)
+input noise[16] ~ normal(0, 0.05)
+let w_true = [2, -1]
+contract w_true: always w_true[0] == 2
+let y = X @ w_true + noise
+contract y: E(mean(y)) < 0.05
+def grad(X, y, w) = transpose(X) @ (X @ w - y) / 16
+let rate = 0.3
+contract rate: rate > 0
+let w_gd = repeat(60, w = [0, 0] -> w - rate * grad(X, y, w))
+contract w_gd: P(norm(w_gd - w_true) < 0.1) >= 0.98 over 100k

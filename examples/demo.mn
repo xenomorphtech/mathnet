@@ -1,0 +1,22 @@
+# Boolean
+input a ~ bernoulli(0.5)
+input b ~ bernoulli(0.3)
+let demorgan = not (a and b) == (not a or not b)
+contract demorgan: always demorgan
+
+# Linear algebra: least squares recovers the weights that made the data
+input X[8,2] ~ normal(0, 1)
+input noise[8] ~ normal(0, 0.05)
+let w_true = [2, -1]
+contract w_true: always w_true[0] == 2
+let y = X @ w_true + noise
+contract y: E(mean(y)) < 0.05
+let w_fit = solve(transpose(X) @ X, transpose(X) @ y)
+contract w_fit: P(norm(w_fit - w_true) < 0.2) >= 0.99 over 100k
+let fit_error = norm(w_fit - w_true)
+contract fit_error: E(fit_error) < 0.05 over 100k
+
+# Non-linear: a Taylor approximation with a guaranteed error bound
+input t ~ uniform(-1, 1)
+let sin5 = t - t^3 / 6 + t^5 / 120
+contract sin5: always abs(sin5 - sin(t)) < 2e-4 over 100k

@@ -1,0 +1,11 @@
+[package]
+name = "mathnet-gui"
+version = "0.1.0"
+edition = "2024"
+
+# Its own workspace, so the command line tool does not pick up these dependencies.
+[workspace]
+
+[dependencies]
+mathnet = { path = ".." }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
