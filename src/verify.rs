@@ -200,7 +200,8 @@ fn estimate(stat: Stat, v: &[f64]) -> Estimate {
     Estimate { value, lo, hi }
 }
 
-fn judge(claim: Claim, v: &[f64]) -> (bool, String) {
+/// Does a claim hold for these values, one per run? With the evidence.
+pub fn judge(claim: Claim, v: &[f64]) -> (bool, String) {
     let n = v.len() as f64;
     let undefined = v.iter().filter(|x| x.is_nan()).count();
     let undef = if undefined > 0 { format!(", {undefined} undefined") } else { String::new() };

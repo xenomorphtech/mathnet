@@ -19,7 +19,7 @@ use crate::vmath;
 use crate::{Result, err};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 const NAN: f64 = f64::NAN;
 
@@ -71,6 +71,13 @@ fn not(a: f64) -> f64 {
 #[inline(always)]
 fn or(a: f64, b: f64) -> f64 {
     not(and(not(a), not(b)))
+}
+
+/// Bit by bit; undefined for anything but whole numbers from 0 up to 2^53.
+#[inline(always)]
+fn words(a: f64, b: f64, f: impl Fn(u64, u64) -> u64) -> f64 {
+    let ok = |x: f64| (0.0..WORDS).contains(&x) && x.trunc() == x;
+    if ok(a) && ok(b) { f(a as u64, b as u64) as f64 } else { NAN }
 }
 
 /// Most runs in a chunk.
@@ -184,6 +191,13 @@ pub fn sample(net: &Net, roots: &[NodeId], runs: usize, seed: u64) -> Result<Vec
     build(net, roots, runs, seed, HashMap::new(), &[]).run()
 }
 
+/// How far a computation is, in runs, and a way to stop it. For one use.
+#[derive(Default)]
+pub struct Progress {
+    pub done: AtomicUsize,
+    pub stop: AtomicBool,
+}
+
 /// One run with some nodes set by hand, usually the inputs: the value of each root.
 pub fn trace(net: &Net, roots: &[NodeId], given: &HashMap<NodeId, Vec<f64>>) -> Result<Vec<Vec<f64>>> {
     if let Some((n, v)) = given.iter().find(|(n, v)| net.ty(**n).size() != v.len()) {
@@ -288,6 +302,11 @@ impl Program {
     }
 
     pub fn run_on(&self, threads: usize) -> Result<Vec<Vec<f64>>> {
+        self.run_watched(threads, &Progress::default())
+    }
+
+    /// The same, but another thread can follow it and stop it, which is an error.
+    pub fn run_watched(&self, threads: usize, progress: &Progress) -> Result<Vec<Vec<f64>>> {
         let runs = self.runs;
         let sizes: Vec<usize> = self.roots.iter().map(|&r| self.steps[r].size).collect();
         let answers = self.roots.len() - self.store.len();
@@ -311,11 +330,13 @@ impl Program {
         let wide = false;
         let work = || {
             let mut m = Machine { bufs: vec![vec![]; self.steps.len()], pool: vec![], wide };
-            loop {
+            while !progress.stop.load(Ordering::Relaxed) {
                 let next = parts.lock().unwrap().next();
                 let Some((c, out)) = next else { return };
                 let first = c * chunk;
-                m.run(self, first, chunk.min(runs - first), out);
+                let n = chunk.min(runs - first);
+                m.run(self, first, n, out);
+                progress.done.fetch_add(n, Ordering::Relaxed);
             }
         };
         let threads = threads.clamp(1, chunks);
@@ -327,6 +348,10 @@ impl Program {
                     s.spawn(work);
                 }
             });
+        }
+        // checked against the count: a stop that came too late does no harm
+        if progress.done.load(Ordering::Relaxed) < runs {
+            return err("stopped");
         }
         let kept = out.split_off(answers);
         if let Some(cache) = cache::lock().as_mut() {
@@ -505,6 +530,7 @@ impl Machine {
                     Un::Floor => map!(f64::floor),
                     Un::Not => map!(not),
                     Un::Num => map!(|x: f64| x),
+                    Un::WordNot => map!(|x: f64| if x < 4294967296.0 { words(x, 4294967295.0, |a, b| a ^ b) } else { NAN }),
                     Un::Asin => map!(f64::asin),
                     Un::Acos => map!(f64::acos),
                     Un::Sinh => map!(f64::sinh),
@@ -575,6 +601,9 @@ impl Machine {
                     Bin::GammaInc => strict!(gamma_inc),
                     Bin::And => zip!(and),
                     Bin::Or => zip!(or),
+                    Bin::WordAnd => zip!(|x, y| words(x, y, |a, b| a & b)),
+                    Bin::WordOr => zip!(|x, y| words(x, y, |a, b| a | b)),
+                    Bin::WordXor => zip!(|x, y| words(x, y, |a, b| a ^ b)),
                     Bin::Implies => zip!(|x, y| or(not(x), y)),
                     Bin::Xor | Bin::Ne => strict!(|x, y| truth(x != y)),
                     Bin::Eq => strict!(|x, y| truth(x == y)),

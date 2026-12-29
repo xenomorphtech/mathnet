@@ -1,11 +1,13 @@
 mod commands;
+#[cfg(unix)]
+mod daemon;
 mod server;
 
 use clap::Parser;
 use commands::{Cli, Cmd, Source, execute, guide, work_once};
 use mathnet::store::Store;
 use mathnet::{Error, Result, err};
-use server::{Request, Response, forward, remote, serve};
+use server::{Request, Response, forward, remote};
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
@@ -53,9 +55,17 @@ fn run(cli: &Cli) -> Result<Response> {
         }
         Cmd::Guide { topic } => return say(guide(topic.as_deref())?),
         Cmd::Serve { listen, cache, cache_disk } => {
-            mathnet::cache::set_limit(cache << 20);
-            serve(&cli.net, listen.as_deref(), if *cache > 0 { cache_disk << 20 } else { 0 })?;
-            return say(String::new());
+            #[cfg(unix)]
+            {
+                mathnet::cache::set_limit(cache << 20);
+                daemon::serve(&cli.net, listen.as_deref(), if *cache > 0 { cache_disk << 20 } else { 0 })?;
+                return say(String::new());
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (listen, cache, cache_disk);
+                return err("the server does not run on Windows; every other command works without it, or with one on another machine");
+            }
         }
         Cmd::Work { watch: true } => {
             let mut st = Store::open(&cli.net)?;

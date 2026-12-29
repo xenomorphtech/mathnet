@@ -369,6 +369,63 @@ pub fn parse_probe(net: &mut Net, src: &str, default_runs: usize) -> Result<Cont
     Ok(Contract { root, claim, runs, text: src.trim().into() })
 }
 
+/// Something to compute without adding it: an expression, or a claim about one.
+pub struct Watch {
+    pub root: NodeId,
+    pub claim: Option<Claim>,
+    /// if it says `over N`
+    pub runs: Option<usize>,
+    /// formulas and inputs it is built from, by name, itself included
+    pub uses: Vec<DefId>,
+}
+
+/// `EXPR or CLAIM [with BINDINGS] [over N]`. `also` may hold more bindings.
+/// Without `always`, something true or false is an expression.
+pub fn parse_watch(net: &mut Net, src: &str, also: &str) -> Result<Watch> {
+    const UNSAID: usize = usize::MAX;
+    fn subject(p: &mut Parser) -> Result<(NodeId, Option<Claim>)> {
+        let call = matches!(p.toks.get(p.pos + 1).map(|t| &t.tok), Some(Tok::Sym("(")));
+        let is_claim = match p.peek() {
+            Tok::Id(s) => s == "always" || call && ["P", "E", "SD"].contains(&s.as_str()),
+            _ => false,
+        };
+        if is_claim { p.claim().map(|(n, c)| (n, Some(c))) } else { Ok((p.expr()?, None)) }
+    }
+    let mut p = Parser::new(net, src, UNSAID)?;
+    let r = (|| {
+        subject(&mut p)?;
+        let deps = std::mem::take(&mut p.deps);
+        let bindings = if p.eat("with") { p.bindings()? } else { vec![] };
+        let runs = p.runs()?;
+        p.finish()?;
+        Ok((deps, bindings, runs))
+    })();
+    let (deps, mut bindings, runs) = p.locate(r)?;
+    if !also.is_empty() {
+        let mut p = Parser::new(net, also, 1)?;
+        let r = p.bindings().and_then(|b| p.finish().map(|_| b));
+        for b in p.locate(r)? {
+            if bindings.iter().any(|x| x.name == b.name) {
+                return err(format!("`{}` is given twice", b.name));
+            }
+            bindings.push(b);
+        }
+    }
+    let mut uses: Vec<DefId> = vec![];
+    let mut stack: Vec<DefId> = deps.iter().filter_map(|d| net.lookup(d)).collect();
+    let mut seen: std::collections::HashSet<DefId> = stack.iter().copied().collect();
+    while let Some(d) = stack.pop() {
+        uses.push(d);
+        stack.extend(net.def(d).deps.iter().copied().filter(|x| seen.insert(*x)));
+    }
+    let env = rebind(net, &deps, bindings)?;
+    let mut p = Parser::new(net, src, UNSAID)?;
+    p.env = env;
+    let r = subject(&mut p);
+    let (root, claim) = p.locate(r)?;
+    Ok(Watch { root, claim, runs: Some(runs).filter(|r| *r != UNSAID), uses })
+}
+
 /// Rewrite an expression, or a claim, to use other formulas. Loop variables of
 /// the same name are left alone.
 pub(crate) fn rename(net: &mut Net, text: &str, is_claim: bool, to: &HashMap<String, String>) -> Result<String> {

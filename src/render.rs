@@ -106,6 +106,7 @@ fn op_text(scene: &Scene, n: NodeId) -> String {
         Op::Bin(b) => format!("{} {} {}", a[0], b.symbol(), a[1]),
         Op::MatMul => format!("{} @ {}", a[0], a[1]),
         Op::Un(Un::Neg) => format!("-{}", a[0]),
+        Op::Un(Un::WordNot) => call("not".into()),
         Op::Un(u) => call(format!("{u:?}").to_lowercase()),
         Op::Red(r) => call(format!("{r:?}").to_lowercase()),
         Op::Index(r, c) => format!("{}[{r},{c}]", a[0]),

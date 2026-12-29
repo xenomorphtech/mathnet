@@ -81,9 +81,27 @@ Shows the whole network as a graph that follows what agents add. Click a formula
 values, contracts and neighbours; drag to pan, scroll to zoom, F to fit.
 Double-click a formula for the operations inside it, back to the nearest other formulas.
 "Run once" draws random inputs and plays the values through the graph; drawing a single
-input again shows what depends on it. It only reads the
-network, and needs the file itself, so it does not work over `tcp://`. It is a separate
+input again shows what depends on it. "All at once" computes each run in full and changes every
+card together, up to 30 runs a second. Values can be shown in hex, in
+decimal, or bit by bit as full and empty squares. Ctrl + and Ctrl - change the text size.
+Right-click a card to keep its values in a floating window.
+A probe is a window with formulas of your own, one per line, each in its own column. Edit them, or
+set any input or formula they are built from, and see the results next to those of the run. It can
+sample any number of runs too, and takes claims as `mathnet probe` does
+(`always y < 2 with x = 0.5 over 100k`), with the same results. Probes are never added to the
+network. The window only reads the network, and needs the file itself, so it does not work over `tcp://`. It is a separate
 crate, so `mathnet` does not depend on it.
+
+## Windows
+
+Both programs run on Windows, except `serve`: use network files directly, or a server on Linux
+over `tcp://`. Started without a file, the window asks for one. To build on Linux, with the
+`mingw-w64` package and `rustup target add x86_64-pc-windows-gnu`:
+
+    cargo build --release --target x86_64-pc-windows-gnu     # and the same in gui/
+
+Do not let Windows and Linux machines write to one network file on a shared drive: they do not
+see each other's locks.
 
 ## For agents
 
@@ -101,6 +119,8 @@ file.
     contract y: E(y) < 1               # mean; SD(y) for deviation
 
 - Boolean: `and or xor not => == != < <= > >= all any select(cond, a, b)`
+- Bits: `and or xor not` of whole numbers from 0 up to 2^53, elementwise (`a xor b`; `not` flips 32
+  bits). Anything else is undefined. `^` is a power, not xor.
 - Linear: `A @ B`, `transpose inv det solve dot norm sum mean`, `[a, b]` (column),
   `[[a, b], [c, d]]`, `A[row, col]` from 0. `+ - * /` are elementwise.
 - Non-linear: `^ exp ln sqrt sin cos tan atan tanh sigmoid relu abs floor min max`

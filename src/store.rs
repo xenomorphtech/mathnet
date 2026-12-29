@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -161,6 +160,57 @@ struct Pending {
     changes: bool,
 }
 
+#[cfg(unix)]
+fn same_file(_: &Path, there: &std::fs::Metadata, open: &File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    open.metadata().is_ok_and(|b| (there.dev(), there.ino()) == (b.dev(), b.ino()))
+}
+
+#[cfg(windows)]
+fn same_file(path: &Path, _: &std::fs::Metadata, open: &File) -> bool {
+    use same_file::Handle;
+    let open = open.try_clone().and_then(Handle::from_file);
+    matches!((Handle::from_path(path), open), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Held while committing. It only keeps out others who want the lock.
+#[cfg(unix)]
+mod lock {
+    use std::{fs::File, io::Result};
+    pub fn take(f: &File) -> Result<()> {
+        f.lock()
+    }
+    pub fn release(f: &File) -> Result<()> {
+        f.unlock()
+    }
+}
+
+/// Windows does not let anyone read or write what is locked, so the lock is on
+/// a byte that will never be reached.
+#[cfg(windows)]
+mod lock {
+    use std::os::windows::io::AsRawHandle;
+    use std::{fs::File, io::Error, io::Result};
+    use windows_sys::Win32::Storage::FileSystem::{LOCKFILE_EXCLUSIVE_LOCK, LockFileEx, UnlockFileEx};
+    use windows_sys::Win32::System::IO::OVERLAPPED;
+
+    fn far() -> OVERLAPPED {
+        let mut at = OVERLAPPED::default();
+        at.Anonymous.Anonymous.OffsetHigh = 0x4000_0000;
+        at
+    }
+    pub fn take(f: &File) -> Result<()> {
+        // SAFETY: the handle is open, and it waits, so `far` outlives the call
+        let ok = unsafe { LockFileEx(f.as_raw_handle(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &mut far()) };
+        if ok == 0 { Err(Error::last_os_error()) } else { Ok(()) }
+    }
+    pub fn release(f: &File) -> Result<()> {
+        // SAFETY: as above
+        let ok = unsafe { UnlockFileEx(f.as_raw_handle(), 0, 1, 0, &mut far()) };
+        if ok == 0 { Err(Error::last_os_error()) } else { Ok(()) }
+    }
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -205,10 +255,8 @@ impl Store {
 
     /// False if the file was deleted or replaced since it was opened.
     pub fn is_current(&self) -> bool {
-        match (std::fs::metadata(&self.path), self.file.metadata()) {
-            (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()) && a.len() >= self.offset,
-            _ => false,
-        }
+        let Ok(there) = std::fs::metadata(&self.path) else { return false };
+        there.len() >= self.offset && same_file(&self.path, &there, &self.file)
     }
 
     /// Contracts are checked on their own sample. What agents explore with
@@ -328,9 +376,9 @@ impl Store {
     }
 
     fn locked<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        self.file.lock()?;
+        lock::take(&self.file)?;
         let r = self.refresh().and_then(|_| f(self));
-        self.file.unlock()?;
+        lock::release(&self.file)?;
         r
     }
 

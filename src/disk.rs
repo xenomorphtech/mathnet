@@ -12,10 +12,65 @@ use crate::{Error, Result, err};
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read};
-use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+
+/// Reading and writing at a position, in files only their owner can open.
+#[cfg(unix)]
+mod os {
+    use std::fs::{DirBuilder, File, OpenOptions};
+    use std::io::Result;
+    use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
+    use std::path::Path;
+
+    pub fn read_at(f: &File, to: &mut [u8], at: u64) -> Result<()> {
+        f.read_exact_at(to, at)
+    }
+    pub fn write_at(f: &File, from: &[u8], at: u64) -> Result<()> {
+        f.write_all_at(from, at)
+    }
+    pub fn private_dir(dir: &Path) -> Result<()> {
+        DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    }
+    pub fn private(o: &mut OpenOptions) -> &mut OpenOptions {
+        o.mode(0o600)
+    }
+}
+
+/// On Windows, files get the permissions of the directory they are in.
+#[cfg(windows)]
+mod os {
+    use std::fs::{File, OpenOptions};
+    use std::io::{ErrorKind, Result};
+    use std::os::windows::fs::FileExt;
+    use std::path::Path;
+
+    pub fn read_at(f: &File, mut to: &mut [u8], mut at: u64) -> Result<()> {
+        while !to.is_empty() {
+            match f.seek_read(to, at)? {
+                0 => return Err(ErrorKind::UnexpectedEof.into()),
+                n => (to, at) = (&mut to[n..], at + n as u64),
+            }
+        }
+        Ok(())
+    }
+    pub fn write_at(f: &File, mut from: &[u8], mut at: u64) -> Result<()> {
+        while !from.is_empty() {
+            match f.seek_write(from, at)? {
+                0 => return Err(ErrorKind::WriteZero.into()),
+                n => (from, at) = (&from[n..], at + n as u64),
+            }
+        }
+        Ok(())
+    }
+    pub fn private_dir(dir: &Path) -> Result<()> {
+        std::fs::create_dir_all(dir)
+    }
+    pub fn private(o: &mut OpenOptions) -> &mut OpenOptions {
+        o
+    }
+}
 
 /// changes whenever the layout does
 const MAGIC: u64 = 0x31_6568_6361_636e_6d; // "mncache1"
@@ -86,7 +141,7 @@ fn scan(n: u64, file: &Arc<File>, places: &mut HashMap<Key, Place>) -> Result<u6
     let mut at = 0;
     let mut head = [0u8; HEAD];
     while at + HEAD as u64 <= end {
-        file.read_exact_at(&mut head, at)?;
+        os::read_at(file, &mut head, at)?;
         let w = |i: usize| u64::from_le_bytes(head[i * 8..][..8].try_into().unwrap());
         let next = w(5).checked_mul(8).and_then(|b| b.checked_add(at + HEAD as u64));
         let Some(next) = next.filter(|n| w(0) == MAGIC && *n <= end) else { break };
@@ -101,9 +156,9 @@ fn scan(n: u64, file: &Arc<File>, places: &mut HashMap<Key, Place>) -> Result<u6
 impl Disk {
     pub fn open(dir: &Path, limit: u64, version: u64) -> Result<(Disk, [u64; 4])> {
         let open = |e: std::io::Error| Error(format!("cannot use {}: {e}", dir.display()));
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(open)?;
+        os::private_dir(dir).map_err(open)?;
         let mut file = OpenOptions::new();
-        let mut lock = file.read(true).write(true).create(true).truncate(false).mode(0o600).open(dir.join("key")).map_err(open)?;
+        let mut lock = os::private(file.read(true).write(true).create(true).truncate(false)).open(dir.join("key")).map_err(open)?;
         if lock.try_lock().is_err() {
             return err(format!("{} is in use by another server", dir.display()));
         }
@@ -122,7 +177,7 @@ impl Disk {
                 let k = cache::random_keys()?;
                 let bytes: Vec<u8> = [MAGIC, version, k[0], k[1], k[2], k[3]].iter().flat_map(|x| x.to_le_bytes()).collect();
                 lock.set_len(0)?;
-                lock.write_all_at(&bytes, 0)?;
+                os::write_at(&lock, &bytes, 0)?;
                 k
             }
         };
@@ -147,7 +202,7 @@ impl Disk {
     pub fn read(&mut self, key: &Key, runs: usize) -> Option<(usize, Vec<f64>)> {
         let p = self.places.get(key).filter(|p| p.runs >= runs)?.clone();
         let mut bytes = vec![0; HEAD + p.len * 8];
-        let read = p.file.read_exact_at(&mut bytes, p.at).is_ok();
+        let read = os::read_at(&p.file, &mut bytes, p.at).is_ok();
         let (head, body) = bytes.split_at(HEAD);
         let values: Vec<f64> = body.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();
         let sum = u64::from_le_bytes(head[HEAD - 8..].try_into().unwrap());
@@ -192,7 +247,7 @@ impl Queue {
 
 fn new_file(dir: &Path, n: u64) -> Result<Arc<File>> {
     let mut o = OpenOptions::new();
-    Ok(Arc::new(o.read(true).write(true).create(true).truncate(false).mode(0o600).open(segment(dir, n))?))
+    Ok(Arc::new(os::private(o.read(true).write(true).create(true).truncate(false)).open(segment(dir, n))?))
 }
 
 struct Writer {
@@ -231,7 +286,7 @@ impl Writer {
             self.next_segment()?;
         }
         let bytes: Vec<u8> = head.iter().copied().chain([sum]).chain(values.iter().map(|x| x.to_bits())).flat_map(u64::to_le_bytes).collect();
-        if let Err(e) = self.file.write_all_at(&bytes, self.end) {
+        if let Err(e) = os::write_at(&self.file, &bytes, self.end) {
             let _ = self.file.set_len(self.end);
             return Err(e.into());
         }

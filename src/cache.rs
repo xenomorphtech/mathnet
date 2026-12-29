@@ -12,7 +12,7 @@
 use crate::Result;
 use crate::disk::Disk;
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -64,12 +64,15 @@ pub fn set_limit(limit: usize) {
 static KEYS: OnceLock<[u64; 4]> = OnceLock::new();
 
 pub(crate) fn hash_keys() -> &'static [u64; 4] {
-    KEYS.get_or_init(|| random_keys().expect("cannot read /dev/urandom"))
+    KEYS.get_or_init(|| random_keys().expect("no random numbers from the system"))
 }
 
 pub(crate) fn random_keys() -> std::io::Result<[u64; 4]> {
     let mut b = [0u8; 32];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
+    #[cfg(unix)]
+    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut b)?;
+    #[cfg(windows)]
+    getrandom::fill(&mut b)?;
     Ok(std::array::from_fn(|i| u64::from_le_bytes(b[i * 8..][..8].try_into().unwrap())))
 }
 

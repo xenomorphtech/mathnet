@@ -1,0 +1,53 @@
+# Builds and tests on Windows. A tag such as v0.1.0 also makes a release.
+name: Windows
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+        working-directory: gui
+      - run: cargo build --release --locked
+        working-directory: gui
+      - shell: pwsh
+        run: |
+          mkdir dist
+          cp target/release/mathnet.exe, gui/target/release/mathnet-gui.exe, LICENSE, README.md, examples/demo.mn dist
+          Compress-Archive dist/* mathnet-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mathnet-windows-x86_64
+          path: dist
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: zip
+          path: mathnet-windows-x86_64.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zip
+      - run: gh release create "$GITHUB_REF_NAME" mathnet-windows-x86_64.zip --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

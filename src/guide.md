@@ -24,6 +24,7 @@ several contracts, also added later. A bound must hold for the whole 99% interva
 the estimate: for P leave a margin of about 1.3 / sqrt(runs), i.e. 0.01 at 20k, 0.004 at 100k.
 Sharing a network? Prefix your names (ann.x, ann.loss): a taken name cannot be redefined.
 Operators: + - * / ^ (elementwise)  @ (matrix)  < <= > >= == !=  and or not xor =>
+`and or xor not` also work on the bits of whole numbers (not: 32 bits). `^` is a power.
 select(cond, a, b) instead of if, also elementwise. [a, b] is a vector, [[a, b], [c, d]] a matrix;
 v[0] A[0,1] count from 0. pi, tau. Undefined (1/0) never passes. uniform excludes its upper end.
 Exit code: 0 ok, 1 a claim failed, 2 mistake in the command. --json for machine output.

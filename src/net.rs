@@ -58,6 +58,8 @@ impl fmt::Display for Ty {
 pub enum Un {
     Neg, Abs, Exp, Ln, Sqrt, Sin, Cos, Tan, Atan, Tanh, Sigmoid, Floor, Not, Num,
     Asin, Acos, Sinh, Cosh, Ceil, Round, Erf, Erfc, LnGamma, Probit,
+    /// `not` for the 32 bits of a whole number
+    WordNot,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -65,7 +67,12 @@ pub enum Bin {
     Add, Sub, Mul, Div, Pow, Min, Max, Mod, Atan2, GammaInc,
     And, Or, Xor, Implies,
     Lt, Le, Gt, Ge, Eq, Ne,
+    /// bit by bit, for whole numbers
+    WordAnd, WordOr, WordXor,
 }
+
+/// Whole numbers below this have bits to work on: a 53-bit fraction holds them all.
+pub const WORDS: f64 = 9007199254740992.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Red {
@@ -103,7 +110,7 @@ pub enum Op {
 impl Bin {
     fn commutes(self) -> bool {
         use Bin::*;
-        matches!(self, Add | Mul | Min | Max | And | Or | Xor | Eq | Ne)
+        matches!(self, Add | Mul | Min | Max | And | Or | Xor | Eq | Ne | WordAnd | WordOr | WordXor)
     }
     pub fn symbol(self) -> &'static str {
         use Bin::*;
@@ -111,7 +118,7 @@ impl Bin {
             Add => "+", Sub => "-", Mul => "*", Div => "/", Pow => "^",
             Min => "min", Max => "max",
             Mod => "mod", Atan2 => "atan2", GammaInc => "gammainc",
-            And => "and", Or => "or", Xor => "xor", Implies => "=>",
+            And | WordAnd => "and", Or | WordOr => "or", Xor | WordXor => "xor", Implies => "=>",
             Lt => "<", Le => "<=", Gt => ">", Ge => ">=", Eq => "==", Ne => "!=",
         }
     }
@@ -195,7 +202,7 @@ pub struct Func {
     pub agent: String,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Net {
     // node components
     op: Vec<Op>,
@@ -346,6 +353,22 @@ impl Net {
         if let Some(a) = args.iter().find(|a| **a as usize >= self.len()) {
             return err(format!("node {a} does not exist"));
         }
+        // on numbers, these work on the bits
+        let real = |i: usize| args.get(i).is_some_and(|a| self.ty(*a).kind == Kind::Real);
+        let op = match op {
+            Op::Un(Un::Not) if real(0) => Op::Un(Un::WordNot),
+            Op::Bin(b @ (Bin::And | Bin::Or | Bin::Xor)) if real(0) && real(1) => Op::Bin(match b {
+                Bin::And => Bin::WordAnd,
+                Bin::Or => Bin::WordOr,
+                _ => Bin::WordXor,
+            }),
+            Op::Bin(b @ (Bin::And | Bin::Or | Bin::Xor)) if real(0) != real(1) => {
+                let s = b.symbol();
+                return err(format!("`{s}` needs two numbers or two booleans, got {} and {}; a comparison goes first, so write `(a {s} b) == c`",
+                    self.ty(args[0]), self.ty(args[1])));
+            }
+            op => op,
+        };
         let ty = self.infer(op, args)?;
         if let Op::Bin(b) = op
             && b.commutes()
@@ -428,7 +451,7 @@ impl Net {
             Op::Bin(b) => {
                 use Bin::*;
                 let (from, to) = match b {
-                    Add | Sub | Mul | Div | Pow | Min | Max | Mod | Atan2 | GammaInc => (Real, Real),
+                    Add | Sub | Mul | Div | Pow | Min | Max | Mod | Atan2 | GammaInc | WordAnd | WordOr | WordXor => (Real, Real),
                     And | Or | Xor | Implies => (Bool, Bool),
                     Eq | Ne => (t[0].kind, Bool),
                     Lt | Le | Gt | Ge => (Real, Bool),

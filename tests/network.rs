@@ -1,5 +1,5 @@
 use mathnet::eval::{compile, sample, trace};
-use mathnet::net::{Net, Status};
+use mathnet::net::{Bin, Dist, Kind, Net, Op, Status};
 use mathnet::parse::{parse, parse_expr};
 use mathnet::store::{Mode, Store};
 use std::path::PathBuf;
@@ -52,6 +52,39 @@ fn boolean() {
         ("false => false => false", 1.0), ("true xor true", 0.0), ("all([1, 2] < [2, 2])", 0.0), ("any([1, 2] < [2, 2])", 1.0),
     ] {
         assert_eq!(value(src), [want], "{src}");
+    }
+}
+
+#[test]
+fn bits_of_whole_numbers() {
+    let (a, b) = (0xdeadbeefu32, 0x0badf00du32);
+    for (src, want) in [
+        (format!("{a} xor {b}"), a ^ b), (format!("{a} and {b}"), a & b), (format!("{a} or {b}"), a | b),
+        (format!("not {a}"), !a), ("6 or 3 and 5".into(), 6 | 3 & 5), ("not 0 and 255".into(), 255), ("1 + 2 xor 2".into(), 1),
+    ] {
+        assert_eq!(value(&src), [want as f64], "{src}");
+    }
+    assert_eq!(value("[1, 2, 4294967295] xor [3, 2, 1]"), [2.0, 0.0, 4294967294.0]);
+    assert_eq!(value("[[1, 2], [3, 4]] and 1"), [1.0, 0.0, 1.0, 0.0]);
+    assert_eq!(value("9007199254740991 xor 1"), [9007199254740990.0]);
+    assert_eq!(value("(5 xor 1) == 4"), [1.0]);
+    for src in ["1.5 xor 1", "-1 and 1", "9007199254740992 or 0", "not 4294967296", "not 0.5", "1/0 xor 1", "0 and 1/0"] {
+        assert!(value(src)[0].is_nan(), "{src}");
+    }
+    for src in ["5 xor 1 == 4", "true and 1", "[1, 2] xor [1, 2, 3]", "1 => 1"] {
+        assert!(parse_expr(&mut Net::default(), src).is_err(), "{src}");
+    }
+    // sampled, in every way arguments can come
+    let mut n = Net::default();
+    let ty = |n: &mut Net, name: &str| n.input(name, Dist::Integer(0.0, 4294967295.0), 8, 1).unwrap();
+    let (x, y) = (ty(&mut n, "x"), ty(&mut n, "y"));
+    let one = n.constant(1, 1, Kind::Real, vec![1.0]).unwrap();
+    let xy = n.node(Op::Bin(Bin::Xor), &[x, y]).unwrap();
+    assert_eq!(xy, n.node(Op::Bin(Bin::Xor), &[y, x]).unwrap());
+    let x1 = n.node(Op::Bin(Bin::Xor), &[one, x]).unwrap();
+    let v = sample(&n, &[x, y, xy, x1], 3000, 5).unwrap();
+    for i in 0..v[0].len() {
+        assert_eq!((v[2][i] as u64, v[3][i] as u64), (v[0][i] as u64 ^ v[1][i] as u64, v[0][i] as u64 ^ 1));
     }
 }
 

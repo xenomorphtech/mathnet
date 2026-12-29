@@ -124,7 +124,24 @@ pub fn cos(x: f64) -> f64 {
 mod tests {
     use super::*;
 
+    /// Together with the comparison below, this shows they are right everywhere.
+    #[test]
+    fn the_same_bits_on_every_system() {
+        let all: [(fn(f64) -> f64, u64); 5] = [
+            (exp, 0x229c404db1926146), (ln, 0xa402b407696723c0), (sin, 0xbac9f127cb5d7d05),
+            (cos, 0xa83d78759801b642), (tanh, 0x13f10f9b417489c0),
+        ];
+        for (i, (f, want)) in all.into_iter().enumerate() {
+            let hash = (0..2_000_000).fold(0u64, |h, k| {
+                let y = f((k as f64 - 1e6) * 7.0e-4 + 0.00031);
+                (h ^ if y.is_nan() { 1 } else { y.to_bits() }).wrapping_mul(0x100000001b3).rotate_left(23)
+            });
+            assert_eq!(hash, want, "function {i}");
+        }
+    }
+
     /// distance in units in the last place
+    #[cfg(not(windows))]
     fn ulps(a: f64, b: f64) -> f64 {
         if a == b || (a.is_nan() && b.is_nan()) {
             return 0.0;
@@ -132,6 +149,7 @@ mod tests {
         (a - b).abs() / (f64::from_bits(b.abs().to_bits() + 1) - b.abs())
     }
 
+    #[cfg(not(windows))]
     fn worst(name: &str, f: fn(f64) -> f64, g: fn(f64) -> f64, xs: impl Iterator<Item = f64>, max: f64) {
         let (mut most, mut at) = (0.0, 0.0);
         for x in xs {
@@ -145,6 +163,8 @@ mod tests {
         assert!(most <= max, "{name}({at}) = {} instead of {}", f(at), g(at));
     }
 
+    /// Not on Windows, whose own functions are less exact.
+    #[cfg(not(windows))]
     #[test]
     fn close_to_the_standard_library() {
         let line = |lo: f64, hi: f64| (0..400_001).map(move |i| lo + (hi - lo) * i as f64 / 400_000.0);

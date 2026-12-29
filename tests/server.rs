@@ -1,4 +1,5 @@
 //! Runs the real program: commands must behave the same with and without a server.
+#![cfg(unix)]
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
