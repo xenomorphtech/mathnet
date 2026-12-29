@@ -242,3 +242,8 @@ only as strong as they are written: `always y == y` passes for most things.
 contracts · `store` shared log · `render` SVG · `commands` · `server`. The file is JSON lines, one commit per
 line. It is trusted: someone who edits it by hand can bypass verification (`audit`
 catches false claims).
+
+## License
+
+GNU General Public License, version 3 or (at your option) any later version. See
+[LICENSE](LICENSE).

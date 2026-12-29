@@ -2,6 +2,7 @@
 name = "mathnet-gui"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 
 # Its own workspace, so the command line tool does not pick up these dependencies.
 [workspace]
